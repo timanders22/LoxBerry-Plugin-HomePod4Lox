@@ -818,7 +818,8 @@ function hp_auftrag_ablegen(array $auftrag, &$datei = null)
     if ($js === false) {
         return 'SCHREIBFEHLER';
     }
-    $name = sprintf('%012d_%s.json', (int) (microtime(true) * 10), bin2hex(random_bytes(4)));
+    $uhr = explode(' ', microtime());
+    $name = sprintf('%012d%06d_%s.json', (int) $uhr[1], min(999999, (int) ((float) $uhr[0] * 1000000)), bin2hex(random_bytes(4)));
     $datei = $d . '/' . $name;
     return hp_datei_schreiben($datei, $js) ? '' : 'SCHREIBFEHLER';
 }
