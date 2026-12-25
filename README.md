@@ -4,6 +4,12 @@ Gibt Sprachansagen anderer LoxBerry-Plugins über AirPlay auf einem Apple HomePo
 
 **Ohne HomePod gebaut, nicht am Gerät gemessen, Rückmeldung erbeten.** Gemessen ist alles gegen eine AirPlay-Attrappe (die Attrappe aus den Tests von pyatv), nicht an einem echten HomePod. Ob man die Ansage hört, ist offen. Bitte melden, was bei Ihnen geschieht; im Reiter Test stehen dafür die Merkmale des Geräts und das Ergebnis der letzten Ansage. Beides trägt keine Adressen.
 
+## Neu in 0.9.13
+
+- **Neuer Reiter *Schaubild*:** je HomePod eine Karte mit Zugriff, letzter Suche und Ergebnis der letzten Ansage, dazu die Ansagen der letzten Stunde gegen die eingestellte Grenze. Lautstärke der Ansagen, Höchstlautstärke und Standardgerät lassen sich dort einstellen; ein Probelauf zeigt vorher, was gelten würde. Gesendet wird von dort nichts an einen HomePod.
+- Beschriftungen sind mit ihrem Eingabefeld verbunden: Ein Klick auf den Text setzt den Cursor in das Feld, und ein Vorleseprogramm nennt es.
+- Kommt ein Eingabewert als Liste statt als Text, antwortet das Plugin mit „400“ und einer Erklärung statt mit einer PHP-Meldung.
+
 ## Neu in 0.9.12
 
 - **Behoben – Reihenfolge der Befehle:** Warteten mehrere Befehle gleichzeitig, arbeitete der Dienst sie in zufälliger Reihenfolge ab; aus „aus“ und dann „ein“ konnte „aus“ als letzter Befehl werden. Jetzt gilt die Reihenfolge, in der sie kamen.

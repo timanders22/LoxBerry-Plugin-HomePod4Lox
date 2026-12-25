@@ -18,6 +18,7 @@ if (!function_exists('hp_e')) {
  * Laden nur Funktionen an und antwortet bei direktem Aufruf mit 403. Die Beschreibung dieser Linie steht in
  * hp_sicherung_beschreibung(). */
 require_once __DIR__ . '/sicherung.php';
+require_once __DIR__ . '/schaubild.php';
 
 /* Feste Groessen an EINER Stelle. */
 define('HP_TEXT_MAX', 1000);
@@ -230,6 +231,8 @@ function hp_vorgaben()
         'vorlauf_ms'      => '500',
         'verfall_s'       => '120',
         'alle_airplay'    => '0',       // andere AirPlay-Lautsprecher anbieten
+        'schaubild_takt'    => '10',
+        'schaubild_steuern' => '0',
         'aktionstoken'    => '',
     );
 }
@@ -243,7 +246,10 @@ function hp_wert_pruefen($k, $w)
     switch ($k) {
         case 'sprechen_ein':
         case 'alle_airplay':
+        case 'schaubild_steuern':
             return ($w === '0' || $w === '1') ? '' : 'EINST.F_WERT';
+        case 'schaubild_takt':
+            return (preg_match('/^[0-9]{1,2}\z/', $w) && (int) $w >= 5 && (int) $w <= 60) ? '' : 'SCHAUBILD.BLOCK_TAKT';
         case 'sprechen_stunde':
             return (preg_match('/^[0-9]{2,3}\z/', $w) && (int) $w >= 10 && (int) $w <= 240) ? '' : 'EINST.F_STUNDE';
         case 'laut':
@@ -1046,8 +1052,8 @@ function hp_geraete_zeilen(array $cfg)
  * Inhalt: beide Token. Das Sprechtoken ist das Token des EIGENEN Endpunkts (webfrontend/html/index.php vergleicht
  * token mit sprechtoken) - also das Aktionstoken dieses Plugins fuer andere Plugins, kein uebernommenes fremdes;
  * das Aktionstoken ist das Merkwort der Oberflaeche (daraus hp_formtoken()). Ein Sprechtoken eines anderen Plugins
- * fuehrt diese Linie nicht. Die zwoelf Schluessel von hp_vorgaben() sind seit 0.9.0 dieselben; jeder muss in der
- * Datei stehen (wie bis 0.9.5). Jeder Wert geht durch hp_wert_pruefen(), wie im Formular.
+ * fuehrt diese Linie nicht. Jeder Schluessel von hp_vorgaben() muss in der Datei stehen, ausgenommen die beiden
+ * schaubild_*: fehlen sie, bleibt der geltende Wert. Jeder Wert geht durch hp_wert_pruefen(), wie im Formular.
  * Einen dauernd laufenden Dienst gibt es nicht: die naechste Ansage arbeitet mit den zurueckgespielten Werten.
  */
 function hp_sicherung_beschreibung()
@@ -1058,6 +1064,7 @@ function hp_sicherung_beschreibung()
         'hinweis'      => hp_t('SICH.KOPF_HINWEIS'),
         'fassung'      => 'hp_fassung',
         'vorgaben'     => hp_vorgaben(),
+        'schluessel'   => array('schaubild_takt' => array('fehlt' => 'behalten'), 'schaubild_steuern' => array('fehlt' => 'behalten')),
         'pruefen'      => function ($k, $w) {
             $f = hp_wert_pruefen($k, $w);
             return $f === '' ? '' : $k . ': ' . hp_t($f);

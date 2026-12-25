@@ -1,10 +1,12 @@
 <?php
 /**
  * HomePod4Lox - Bedienoberflaeche (Regeln/04; Kopf wie Dashboard, Entscheidung Nr. 43).
- * Reiter: Einstellungen | Einbindung in Loxone | Test | Sicherung | Logdateien. Netz nur auf Knopfdruck und bei offenem Reiter Test.
+ * Reiter: Einstellungen | Schaubild | Einbindung in Loxone | Test | Sicherung | Logdateien. Netz nur auf Knopfdruck und bei offenem Reiter Test.
  * Jedes Formular traegt das Merkmal (fmt) und formular=<name>; EINE Pruefung vor allen Handlern; jeder POST endet mit 303.
  * Adressen stehen nie auf der Seite. Praefix 'hp_', weil LBWeb::lbheader() SDK-Globale setzt. PHP 7.4, 8.4, 8.5.
  */
+require_once __DIR__ . '/eingaben.php';
+eingaben_pruefen();
 error_reporting(E_ALL & ~E_DEPRECATED & ~E_NOTICE);
 
 $hp_lib_da = false;
@@ -34,7 +36,7 @@ if ($hp_p['home'] !== '' && !is_dir($hp_p['datadir'])) {
     @mkdir($hp_p['datadir'], 0700, true);
 }
 
-$hp_muster = '/^tab-(settings|loxone|test|sicherung|log)$/';
+$hp_muster = '/^tab-(settings|schaubild|loxone|test|sicherung|log)\z/';
 $hp_tab = 'tab-settings';
 if (isset($_POST['activetab']) && is_string($_POST['activetab']) && preg_match($hp_muster, $_POST['activetab'])) {
     $hp_tab = $_POST['activetab'];
@@ -58,6 +60,9 @@ if ($hp_post) {
         $hp_misslungen[] = hp_t('ALLG.FORMULAR_FREMD');
     }
 }
+$hp_sb = require __DIR__ . '/schaubild_linie.php';
+$hp_sb_felder = '<input data-role="none" type="hidden" name="fmt" value="' . hp_e($hp_fmt) . '"><input data-role="none" type="hidden" name="activetab" value="tab-schaubild">';
+if (!$hp_post_roh) { schaubild_abruf($hp_sb, $hp_sb_felder); }
 $hp_formular = ($hp_post && isset($_POST['formular']) && is_string($_POST['formular'])) ? $_POST['formular'] : '';
 $hp_wert = function ($k, $vorgabe = '') {
     return (isset($_POST[$k]) && is_string($_POST[$k])) ? trim($_POST[$k]) : $vorgabe;
@@ -87,6 +92,10 @@ if ($hp_post && sicherung_lade_eingang($_POST) !== '') {
             $hp_meldungen[] = sprintf(sicherung_t('K_LADE_UEBERNOMMEN', $hp_lb), implode(', ', $hp_un));
         }
     }
+} elseif ($hp_post && isset($_POST['action']) && $_POST['action'] === 'schaubild') {
+    list($hp_ao, $hp_ag) = schaubild_absenden($hp_sb, $_POST);
+    if ($hp_ao) { $hp_meldungen[] = $hp_ag; } else { $hp_misslungen[] = $hp_ag; }
+    $hp_tab = 'tab-schaubild';
 } elseif ($hp_post) {
     switch ($hp_formular) {
         case 'einstellungen':
@@ -320,11 +329,13 @@ if ($hp_test_offen) {
     $hp_b = preg_match_all('/ id="(tab-[a-z]+)"/', $hp_quelle, $hp_tb) ? array_values(array_unique($hp_tb[1])) : array();
     sort($hp_a);
     sort($hp_b);
-    $hp_reiter_ok = count($hp_a) === 5 && $hp_a === $hp_b;
+    $hp_reiter_ok = count($hp_a) === 6 && $hp_a === $hp_b;
     foreach ($hp_a as $hp_x) {
         $hp_reiter_ok = $hp_reiter_ok && preg_match($hp_muster, $hp_x) === 1;
     }
     $hp_pruef[] = array($hp_reiter_ok, hp_t('TEST.P_REITER'), sprintf(hp_t('TEST.P_REITER_WERT'), count($hp_a), count($hp_b)));
+    list($hp_ok, $hp_x) = schaubild_pruefzeile($hp_sb);
+    $hp_pruef[] = array($hp_ok, hp_t('SCHAUBILD.PRUEFUNG'), $hp_x);
 }
 $hp_logzeilen = hp_log_ende(300);
 $hp_errzeilen = hp_lauf_err_ende(100);
@@ -366,7 +377,14 @@ if ($hp_rahmen) {
 .sm-log { background: #f4f4f4; border: 1px solid #ccc; padding: 10px; font-size: 0.82em;
     overflow: auto; margin: 8px 0; max-height: 420px; white-space: pre-wrap; font-family: Consolas, "Courier New", monospace; }
 .sm-knopfreihe { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0 4px; align-items: stretch; }
-.sm-knopfreihe form { margin: 0; display: flex; }
+.sm-knopfreihe form { margin: 0; display: flex; flex-wrap: wrap; gap: 10px; max-width: 100%; }
+.sm-knopfreihe form > label, .sm-knopfreihe form > input { align-self: center; }
+@media (max-width: 640px) {
+    .sm-wrap .sm-knopfreihe .sm-btn, .sm-wrap a.sm-btn, .sm-wrap button.sm-btn { min-width: 0; max-width: 100%; box-sizing: border-box; white-space: normal; flex-shrink: 1; }
+    .sm-wrap select[data-role], .sm-wrap textarea[data-role], .sm-wrap input[data-role] { max-width: 100%; box-sizing: border-box; }
+    .sm-wrap label { white-space: normal; }
+    .sm-wrap code, .sm-wrap .sm-mono { overflow-wrap: anywhere; }
+}
 .sm-wrap .sm-knopfreihe .sm-btn, .sm-wrap a.sm-btn, .sm-wrap button.sm-btn {
     flex: 0 0 auto; min-width: 250px; text-align: center; display: inline-flex;
     align-items: center; justify-content: center; line-height: 1.25;
@@ -448,6 +466,8 @@ hp_lade_melden($hp_lade); ?>
 <div class="sm-tabs">
 	<a class="sm-tab<?= $hp_tab === 'tab-settings' ? ' sm-active' : '' ?>" data-ziel="tab-settings"
 	   href="index.php?form=settings"><?= hp_e(hp_t('REITER.EINSTELLUNGEN')) ?></a>
+	<a class="sm-tab<?= $hp_tab === 'tab-schaubild' ? ' sm-active' : '' ?>" data-ziel="tab-schaubild"
+	   href="index.php?form=schaubild"><?= hp_e(hp_t('SCHAUBILD.REITER')) ?></a>
 	<a class="sm-tab<?= $hp_tab === 'tab-loxone' ? ' sm-active' : '' ?>" data-ziel="tab-loxone"
 	   href="index.php?form=loxone"><?= hp_e(hp_t('REITER.LOXONE')) ?></a>
 	<a class="sm-tab<?= $hp_tab === 'tab-test' ? ' sm-active' : '' ?>" data-ziel="tab-test"
@@ -545,6 +565,12 @@ foreach ($hp_geraete as $hp_g) { ?>
 <button data-role="none" class="sm-btn sm-b-aktion" type="submit"><?= hp_e(hp_t('ALLG.K_SPEICHERN')) ?></button>
 </div>
 </form>
+</div>
+
+<!-- ================= Reiter: Schaubild ================= -->
+<div class="sm-seite<?= $hp_tab === 'tab-schaubild' ? ' sm-active' : '' ?>" id="tab-schaubild">
+<h2><?= hp_e(hp_t('SCHAUBILD.REITER')) ?></h2>
+<?= schaubild_reiter_html($hp_sb, $hp_sb_felder) ?>
 </div>
 
 <!-- ================= Reiter: Einbindung in Loxone ================= -->
@@ -725,6 +751,7 @@ if (class_exists('LBWeb', false) && method_exists('LBWeb', 'loglist_html')) {
 	zeige(<?= json_encode($hp_tab) ?>);
 })();
 </script>
+<script src="beschriftung.js?v=<?= (int) @filemtime(__DIR__ . '/beschriftung.js') ?>" defer></script>
 <?php
 if ($hp_rahmen) {
     LBWeb::lbfooter();

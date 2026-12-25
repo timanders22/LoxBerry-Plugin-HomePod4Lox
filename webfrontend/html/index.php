@@ -9,6 +9,8 @@
  * Dieser Endpunkt legt nie eine Konfiguration an und schreibt erst nach der Tokenpruefung.
  */
 
+require_once __DIR__ . '/eingaben.php';
+eingaben_pruefen();
 error_reporting(E_ALL & ~E_DEPRECATED & ~E_NOTICE);
 ini_set('display_errors', '0');
 
@@ -30,6 +32,7 @@ try {
         hp_ende_roh(500, 'HOMEPOD4LOX;OK=0;GRUND=BIBLIOTHEK_FEHLT');
     }
     require_once __DIR__ . '/hp_lib.php';
+    schaubild_band_http('aktion', array('geraet', 'laut'), array('status', 'selftest', 'geraete'));
 
     $hp_par = array();
     $hp_falsch = array();
@@ -65,7 +68,7 @@ try {
         hp_ende_roh(403, hp_zeile($hp_K, array('OK' => 0, 'GRUND' => 'KEIN_TOKEN_EINGERICHTET')));
     }
     $hp_ist = isset($hp_par['token']) ? $hp_par['token'] : '';
-    if ($hp_ist === '' || !hash_equals($hp_soll, $hp_ist)) {
+    if ($hp_ist === '' || !schaubild_band_frei(hash_equals($hp_soll, $hp_ist))) {
         hp_ende_roh(403, hp_zeile($hp_K, array('OK' => 0, 'GRUND' => 'TOKEN')));
     }
     if ($hp_aktion === 'selftest') {
