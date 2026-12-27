@@ -11,6 +11,8 @@
 # [upgrade_daten] upgrade_daten.sh (neben diesem Skript) den ganzen Datenordner.
 UPGD_ORDNER="$3"; UPGD_WURZEL="$5"
 [ -f "$(dirname "$0")/upgrade_daten.sh" ] || { echo "<FAIL> Der Baustein upgrade_daten.sh fehlt neben $(basename "$0") - das Paket ist unvollstaendig, nichts angefasst."; exit 2; }
+# [upgrade_daten] Einstellungen und Dienstmerker festhalten; nach einem abgebrochenen Update zuerst dessen Stand herstellen.
+. "$(dirname "$0")/upgrade_daten.sh" && upgrade_daten_anfang "$UPGD_ORDNER" "$UPGD_WURZEL" "$(dirname "$0")"
 
 ARGV3=$3
 ARGV5=$5
@@ -93,7 +95,14 @@ hp_hinlegen() {   # $1 Quelle, $2 Ziel
 HP_SICH_FEHL=""
 CF="$BASE/config/plugins/$PFOLDER/homepod4lox.cfg"
 BK="$BASE/config/plugins/$PFOLDER.backup.cfg"
-if grep -Eq '^(sprechtoken|aktionstoken)="[^"]+"' "$CF" 2>/dev/null; then
+hp_anfang() {   # traegt $1 nur den Anfang von $2 (nach einem Stromausfall abgeschnitten)?
+    [ -s "$1" ] && [ -f "$2" ] || return 1
+    hp_n=$(wc -c < "$1" | tr -d ' ')
+    [ "$hp_n" -lt "$(wc -c < "$2" | tr -d ' ')" ] && cmp -s -n "$hp_n" "$1" "$2"
+}
+if hp_anfang "$CF" "$BK"; then
+    echo "<WARNING> Die Konfiguration ist abgeschnitten - nach dem Update gilt der Stand der Zweitschrift."
+elif grep -Eq '^(sprechtoken|aktionstoken)="[^"]+"' "$CF" 2>/dev/null; then
     if hp_hinlegen "$CF" "$BK"; then
         echo "<OK> Konfiguration gesichert."
     else

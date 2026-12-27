@@ -19,6 +19,7 @@ if (!function_exists('hp_e')) {
  * hp_sicherung_beschreibung(). */
 require_once __DIR__ . '/sicherung.php';
 require_once __DIR__ . '/schaubild.php';
+require_once __DIR__ . '/gesund.php';
 
 /* Feste Groessen an EINER Stelle. */
 define('HP_TEXT_MAX', 1000);
@@ -28,6 +29,7 @@ define('HP_PROBE_S', 1.5);            // Erreichbarkeit je Geraet
 define('HP_PROBE_GESAMT_S', 4.0);     // und insgesamt; danach entscheidet der Lauf
 define('HP_SUCHE_FRIST_S', 6);        // Geraetesuche vom Knopf
 define('HP_SUCHE_ANSTOSS_S', 300);    // Geraetesuche im Hintergrund hoechstens alle 5 min
+define('HP_WARTET_S', 1200);          // Healthcheck: ein Auftrag liegt laenger als LAUF_MAX_S in hp_ausgabe.py
 define('HP_LOG_MAX', 262144);
 define('HP_LOG_REST', 1500);
 define('HP_MARKE_MAX_S', 3600);       // Upgrade-Marke: aelter zaehlt nicht
@@ -333,9 +335,11 @@ function hp_config($heilen = true)
     $w = hp_cfg_aus_text($roh);
     $traegt = array_intersect_key($w, $vorg);
     hp_config_lage($traegt ? 'ok' : (trim($roh) === '' ? 'leer' : 'kaputt'));
-    if (!isset($traegt['aktionstoken']) && !isset($traegt['sprechtoken']) && $heilen && is_file($p['zweit'])) {
+    $zweit = is_file($p['zweit']) ? (string) @file_get_contents($p['zweit']) : '';
+    $anfang = strlen($roh) < strlen($zweit) && strncmp($zweit, $roh, strlen($roh)) === 0;
+    if (((empty($traegt['aktionstoken']) && empty($traegt['sprechtoken'])) || $anfang) && $heilen && $zweit !== '') {
         // Selbstheilung nach Inhalt: nur wenn die Zweitschrift wirklich Einstellungen traegt
-        $z = hp_cfg_aus_text((string) @file_get_contents($p['zweit']));
+        $z = hp_cfg_aus_text($zweit);
         if (array_intersect_key($z, $vorg) && (!empty($z['aktionstoken']) || !empty($z['sprechtoken']))) {
             $traegt = array_intersect_key($z, $vorg);
             hp_config_lage('zweitschrift');
@@ -981,38 +985,37 @@ function hp_sprechen(array $par, array $cfg, $probe = 'hp_tcp_probe')
     return array(200, array('OK' => 1, 'GERAETE' => count($da), 'UNVERAENDERT' => 0, 'OFFLINE' => $weg + (count($f['ziele']) - count($frei)), 'GRUND' => 'EINGEREIHT'));
 }
 
-/**
- * Fuer bin/healthcheck: array(Status, Text). 3 Fehler, 4 Warnung, 5 in Ordnung, 6 Hinweis. Nur aus Dateien, ohne Selbstheilung.
- * Die Texte nennen keine Geraetenamen, Adressen oder Token.
- */
-function hp_gesundheit()
+/** Die Fakten fuer den Healthcheck (gesund.php); nur aus Dateien, ohne Selbstheilung. */
+function hp_gesund_lage()
 {
-    if (hp_upgrade_laeuft()) {
-        return array(6, hp_t('GESUND.UPGRADE'));
-    }
+    $p = hp_paths();
     $cfg = hp_config(false);
-    if (hp_config_lage() === 'kaputt') {
-        return array(3, hp_t('GESUND.KONFIG'));
-    }
-    if (!hp_bibliothek_da()) {
-        return array(3, hp_t('GESUND.BIBLIOTHEK'));
-    }
-    if ((string) $cfg['sprechen_ein'] !== '1') {
-        return array(6, hp_t('GESUND.AUS'));
-    }
-    if (!hp_token_taugt((string) $cfg['sprechtoken'])) {
-        return array(4, hp_t('GESUND.TOKEN'));
-    }
+    $lage = hp_config_lage();
+    $ein = (string) $cfg['sprechen_ein'] === '1';
     $n = count(hp_geraete($cfg));
-    if ($n === 0) {
-        return array(6, hp_t('GESUND.KEINE_GERAETE'));
-    }
+    $b = array(gesund_b_konfig($lage === 'kaputt'), $ein ? null : gesund_b_aus());
+    if (!hp_bibliothek_da()) { $b[] = array($ein && $n > 0 ? 3 : 4, hp_t('GESUND.BIBLIOTHEK')); }
+    if ($n === 0) { $b[] = gesund_b_einrichten(hp_t('GESUND.KEINE_GERAETE')); }
     $l = hp_letzte();
-    if (isset($l['zeit']) && empty($l['ok'])) {
-        $g = isset($l['grund']) ? (string) $l['grund'] : '';
-        return array(4, sprintf(hp_t('GESUND.LETZTE_FEHL'), preg_match('/^[A-Z_]{1,40}\z/', $g) ? $g : '-'));
+    if ($ein && $n > 0) {
+        if ($lage !== 'kaputt' && !hp_token_taugt((string) $cfg['sprechtoken'])) { $b[] = gesund_b_fehlt(array(hp_t('EINST.L_TOKEN'))); }
+        $wartet = max(array_merge(array(-1), array_map('gesund_dateialter', (array) glob($p['datadir'] . '/warteschlange/*.json'))));
+        if ($wartet > max(HP_WARTET_S, (int) $cfg['verfall_s'])) { $b[] = array(4, sprintf(hp_t('GESUND.WARTET'), gesund_dauer($wartet))); }
+        if (isset($l['zeit']) && empty($l['ok'])) {
+            $g = isset($l['grund']) && preg_match('/^[A-Z_]{1,40}\z/', (string) $l['grund']) ? (string) $l['grund'] : '-';
+            $text = hp_t('GRUND.' . $g);
+            $b[] = array(4, sprintf(hp_t('GESUND.LETZTE_FEHL'), gesund_dauer(time() - (int) $l['zeit']), $text === 'GRUND.' . $g ? hp_t('GESUND.UNBEKANNT') : $text));
+        } elseif (isset($l['zeit'])) {
+            $stumm = array();
+            foreach (isset($l['ziele']) && is_array($l['ziele']) ? $l['ziele'] : array() as $z) {
+                if (is_array($z) && isset($z['grund'], $z['name']) && $z['grund'] !== '-') { $stumm[] = $z['name']; }
+            }
+            if ($stumm) { $b[] = array(4, sprintf(hp_t('GESUND.NICHT_ALLE'), gesund_aufzaehlung($stumm))); }
+        }
     }
-    return array(5, sprintf(hp_t(isset($l['zeit']) ? 'GESUND.OK' : 'GESUND.OK_NEU'), $n));
+    return array('bereit' => $ein && $n > 0, 'befunde' => $b,
+        'gut' => gesund_gut('', -1, sprintf(hp_t(isset($l['zeit']) ? 'GESUND.OK' : 'GESUND.OK_NEU'), $n)),
+        'mqtt' => '', 'haken' => null);
 }
 
 /** ?aktion=status: lesend, ohne Netz. '-' heisst: nicht bekannt. */
